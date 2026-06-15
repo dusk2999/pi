@@ -15,6 +15,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 	private abortController = new AbortController();
 	private inputResolver?: (value: string) => void;
 	private inputRejecter?: (error: Error) => void;
+	private maskNextSubmittedValue = false;
 	private onComplete: (success: boolean, message?: string) => void;
 
 	// Focusable implementation - propagate to input for IME cursor positioning
@@ -76,8 +77,10 @@ export class LoginDialogComponent extends Container implements Focusable {
 	}
 
 	private replaceInputWithSubmittedText(value: string): void {
+		const submittedText = this.maskNextSubmittedValue ? "<hidden>" : value;
+		this.maskNextSubmittedValue = false;
 		this.contentContainer.children = this.contentContainer.children.map((child) =>
-			child === this.input ? new Text(`> ${value}`, 0, 0) : child,
+			child === this.input ? new Text(`> ${submittedText}`, 0, 0) : child,
 		);
 	}
 
@@ -153,7 +156,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 	 * Called by onPrompt callback - show prompt and wait for input
 	 * Note: Does NOT clear content, appends to existing (preserves URL from showAuth)
 	 */
-	showPrompt(message: string, placeholder?: string): Promise<string> {
+	showPrompt(message: string, placeholder?: string, options: { secret?: boolean } = {}): Promise<string> {
 		this.contentContainer.addChild(new Spacer(1));
 		this.contentContainer.addChild(new Text(theme.fg("text", message), 1, 0));
 		if (placeholder) {
@@ -169,6 +172,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 		);
 
 		this.input.setValue("");
+		this.maskNextSubmittedValue = options.secret === true;
 		this.tui.requestRender();
 
 		return new Promise((resolve, reject) => {

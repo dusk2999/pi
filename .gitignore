@@ -33,6 +33,9 @@ syntax.jsonl
 out.jsonl
 pi-*.html
 out.html
+out/
+vendor/
+download-cache/
 packages/coding-agent/binaries/
 todo.md
 plans/

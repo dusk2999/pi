@@ -19,8 +19,8 @@ export function getWordSegmenter(): Intl.Segmenter {
 }
 
 /**
- * Check if a grapheme cluster (after segmentation) could possibly be an RGI emoji.
- * This is a fast heuristic to avoid the expensive rgiEmojiRegex test.
+ * Check if a grapheme cluster (after segmentation) could possibly be an emoji.
+ * This is a fast heuristic to avoid the more expensive emoji-width regex test.
  * The tested Unicode blocks are deliberately broad to account for future
  * Unicode additions.
  */
@@ -37,9 +37,9 @@ function couldBeEmoji(segment: string): boolean {
 }
 
 // Regexes for character classification (same as string-width library)
-const zeroWidthRegex = /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Mark}|\p{Surrogate})+$/v;
-const leadingNonPrintingRegex = /^[\p{Default_Ignorable_Code_Point}\p{Control}\p{Format}\p{Mark}\p{Surrogate}]+/v;
-const rgiEmojiRegex = /^\p{RGI_Emoji}$/v;
+const zeroWidthRegex = /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Mark}|\p{Surrogate})+$/u;
+const leadingNonPrintingRegex = /^[\p{Default_Ignorable_Code_Point}\p{Control}\p{Format}\p{Mark}\p{Surrogate}]+/u;
+const emojiWidthRegex = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})/u;
 
 // Cache for non-ASCII strings
 const WIDTH_CACHE_SIZE = 512;
@@ -162,7 +162,7 @@ function finalizeTruncatedResult(
 /**
  * Calculate the terminal width of a single grapheme cluster.
  * Based on code from the string-width library, but includes a possible-emoji
- * check to avoid running the RGI_Emoji regex unnecessarily.
+ * pre-filter before the Unicode emoji property check.
  */
 function graphemeWidth(segment: string): number {
 	if (segment === "\t") {
@@ -174,8 +174,9 @@ function graphemeWidth(segment: string): number {
 		return 0;
 	}
 
-	// Emoji check with pre-filter
-	if (couldBeEmoji(segment) && rgiEmojiRegex.test(segment)) {
+	// Emoji check with pre-filter. Use Unicode properties available in Node 18
+	// instead of the newer RegExp v-mode string property.
+	if (couldBeEmoji(segment) && (emojiWidthRegex.test(segment) || segment.includes("\uFE0F"))) {
 		return 2;
 	}
 

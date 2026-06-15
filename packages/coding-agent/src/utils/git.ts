@@ -1,5 +1,3 @@
-import hostedGitInfo from "hosted-git-info";
-
 /**
  * Parsed git URL information.
  */
@@ -176,50 +174,6 @@ export function parseGitUrl(source: string): GitSource | null {
 
 	if (!hasGitPrefix && !/^(https?|ssh|git):\/\//i.test(url)) {
 		return null;
-	}
-
-	const split = splitRef(url);
-
-	const hostedCandidates = [split.ref ? `${split.repo}#${split.ref}` : undefined, url].filter(
-		(value): value is string => Boolean(value),
-	);
-	for (const candidate of hostedCandidates) {
-		const info = hostedGitInfo.fromUrl(candidate);
-		if (info) {
-			if (split.ref && info.project?.includes("@")) {
-				continue;
-			}
-			const useHttpsPrefix =
-				!split.repo.startsWith("http://") &&
-				!split.repo.startsWith("https://") &&
-				!split.repo.startsWith("ssh://") &&
-				!split.repo.startsWith("git://") &&
-				!split.repo.startsWith("git@");
-			return buildGitSource({
-				repo: useHttpsPrefix ? `https://${split.repo}` : split.repo,
-				host: info.domain || "",
-				path: `${info.user}/${info.project}`,
-				ref: info.committish || split.ref || undefined,
-			});
-		}
-	}
-
-	const httpsCandidates = [split.ref ? `https://${split.repo}#${split.ref}` : undefined, `https://${url}`].filter(
-		(value): value is string => Boolean(value),
-	);
-	for (const candidate of httpsCandidates) {
-		const info = hostedGitInfo.fromUrl(candidate);
-		if (info) {
-			if (split.ref && info.project?.includes("@")) {
-				continue;
-			}
-			return buildGitSource({
-				repo: `https://${split.repo}`,
-				host: info.domain || "",
-				path: `${info.user}/${info.project}`,
-				ref: info.committish || split.ref || undefined,
-			});
-		}
 	}
 
 	return parseGenericGitUrl(url);

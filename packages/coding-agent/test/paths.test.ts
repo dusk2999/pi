@@ -83,6 +83,22 @@ describe("resolvePath", () => {
 		expect(normalizePath("~draft.md")).toBe("~draft.md");
 	});
 
+	it("expands Windows-style environment variables in portable paths", () => {
+		const previous = process.env.PI_WIN7_TEST_ROOT;
+		process.env.PI_WIN7_TEST_ROOT = String.raw`C:\course tools\pi-win7-dusk`;
+		try {
+			expect(normalizePath(String.raw`%PI_WIN7_TEST_ROOT%\home\.pi-win7-dusk\agent`)).toBe(
+				String.raw`C:\course tools\pi-win7-dusk\home\.pi-win7-dusk\agent`,
+			);
+			expect(normalizePath(String.raw`%MISSING_PI_WIN7_ROOT%\agent`)).toBe(
+				String.raw`%MISSING_PI_WIN7_ROOT%\agent`,
+			);
+		} finally {
+			if (previous === undefined) delete process.env.PI_WIN7_TEST_ROOT;
+			else process.env.PI_WIN7_TEST_ROOT = previous;
+		}
+	});
+
 	it("resolves relative paths against the base directory", () => {
 		const cwd = join(tmpdir(), "pi-paths-cwd");
 		expect(resolvePath("subdir/file.txt", cwd)).toBe(resolve(cwd, "subdir/file.txt"));

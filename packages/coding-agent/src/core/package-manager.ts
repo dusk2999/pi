@@ -24,7 +24,6 @@ function getEnv(): NodeJS.ProcessEnv {
 
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
-import { globSync } from "glob";
 import ignore from "ignore";
 import { minimatch } from "minimatch";
 import { maxSatisfying, rcompare, satisfies, valid, validRange } from "semver";
@@ -41,6 +40,12 @@ const GIT_UPDATE_CONCURRENCY = 4;
 
 function isOfflineModeEnabled(): boolean {
 	const value = process.env.PI_OFFLINE;
+	if (!value) return false;
+	return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
+}
+
+function isWin7PortableModeEnabled(): boolean {
+	const value = process.env.PI_WIN7_PORTABLE;
 	if (!value) return false;
 	return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
 }
@@ -2205,12 +2210,10 @@ export class DefaultPackageManager implements PackageManager {
 				return [resolve(root, entry)];
 			}
 
-			return globSync(entry, {
-				cwd: root,
-				absolute: true,
-				dot: false,
-				nodir: false,
-			}).map((match) => resolve(match));
+			const normalizedPattern = toPosixPath(entry);
+			return collectResourceFiles(root, resourceType).filter((filePath) =>
+				minimatch(toPosixPath(relative(root, filePath)), normalizedPattern, { dot: false }),
+			);
 		});
 		return this.collectFilesFromPaths(resolved, resourceType);
 	}
@@ -2284,8 +2287,9 @@ export class DefaultPackageManager implements PackageManager {
 			themes: join(projectBaseDir, "themes"),
 		};
 		const userAgentsSkillsDir = join(getHomeDir(), ".agents", "skills");
+		const disableGlobalAgentsSkills = isWin7PortableModeEnabled();
 		const projectTrusted = this.settingsManager.isProjectTrusted();
-		const projectAgentsSkillDirs = projectTrusted
+		const projectAgentsSkillDirs = !disableGlobalAgentsSkills && projectTrusted
 			? collectAncestorAgentsSkillDirs(this.cwd).filter((dir) => resolve(dir) !== resolve(userAgentsSkillsDir))
 			: [];
 
@@ -2374,19 +2378,21 @@ export class DefaultPackageManager implements PackageManager {
 			globalBaseDir,
 		);
 
-		// User skills from ~/.agents/ (with its own baseDir)
-		const userAgentsBaseDir = dirname(userAgentsSkillsDir);
-		const userAgentsMetadata: PathMetadata = {
-			...userMetadata,
-			baseDir: userAgentsBaseDir,
-		};
-		addResources(
-			"skills",
-			collectAutoSkillEntries(userAgentsSkillsDir, "agents"),
-			userAgentsMetadata,
-			userOverrides.skills,
-			userAgentsBaseDir,
-		);
+		if (!disableGlobalAgentsSkills) {
+			// User skills from ~/.agents/ (with its own baseDir)
+			const userAgentsBaseDir = dirname(userAgentsSkillsDir);
+			const userAgentsMetadata: PathMetadata = {
+				...userMetadata,
+				baseDir: userAgentsBaseDir,
+			};
+			addResources(
+				"skills",
+				collectAutoSkillEntries(userAgentsSkillsDir, "agents"),
+				userAgentsMetadata,
+				userOverrides.skills,
+				userAgentsBaseDir,
+			);
+		}
 
 		addResources(
 			"prompts",

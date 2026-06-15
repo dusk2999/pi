@@ -59,6 +59,7 @@ export function normalizePath(input: string, options: PathInputOptions = {}): st
 	if (options.normalizeUnicodeSpaces) {
 		normalized = normalized.replace(UNICODE_SPACES, " ");
 	}
+	normalized = normalized.replace(/%([^%]+)%/g, (match, name: string) => process.env[name] ?? match);
 	if (options.stripAtPrefix && normalized.startsWith("@")) {
 		normalized = normalized.slice(1);
 	}

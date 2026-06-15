@@ -1,4 +1,4 @@
-import * as undici from "undici";
+import { createRequire } from "module";
 
 export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
 
@@ -41,6 +41,11 @@ export function configureHttpDispatcher(timeoutMs: number = DEFAULT_HTTP_IDLE_TI
 	if (normalizedTimeoutMs === undefined) {
 		throw new Error(`Invalid HTTP idle timeout: ${String(timeoutMs)}`);
 	}
+	if (process.env.PI_WIN7_SKIP_UNDICI === "1") {
+		return;
+	}
+	const require = createRequire(import.meta.url);
+	const undici = require("undici") as typeof import("undici");
 	undici.setGlobalDispatcher(
 		new undici.EnvHttpProxyAgent({
 			allowH2: false,

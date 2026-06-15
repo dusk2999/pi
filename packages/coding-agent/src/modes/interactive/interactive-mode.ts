@@ -4141,10 +4141,21 @@ export class InteractiveMode {
 			return;
 		}
 
+		if (searchTerm === "refresh") {
+			await this.handleModelRefreshCommand();
+			return;
+		}
+
+		if (searchTerm === "test") {
+			await this.handleModelTestCommand();
+			return;
+		}
+
 		const model = await this.findExactModelMatch(searchTerm);
 		if (model) {
 			try {
 				await this.session.setModel(model);
+				this.writeActiveModelCache(model);
 				this.footer.invalidate();
 				this.updateEditorBorderColor();
 				this.showStatus(`Model: ${model.id}`);
@@ -4157,6 +4168,142 @@ export class InteractiveMode {
 		}
 
 		this.showModelSelector(searchTerm);
+	}
+
+	private getActiveModelCachePath(): string {
+		return path.join(getAgentDir(), "active-model.json");
+	}
+
+	private getModelCachePath(): string {
+		return path.join(getAgentDir(), "model-cache.json");
+	}
+
+	private getModelsJsonPath(): string {
+		return path.join(getAgentDir(), "models.json");
+	}
+
+	private writeActiveModelCache(model: Model<any>): void {
+		try {
+			const cachePath = this.getActiveModelCachePath();
+			fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+			fs.writeFileSync(
+				cachePath,
+				`${JSON.stringify(
+					{
+						provider: model.provider,
+						model: model.id,
+						updatedAt: new Date().toISOString(),
+					},
+					null,
+					2,
+				)}\n`,
+				"utf8",
+			);
+		} catch {
+			// Cache is best-effort; SettingsManager/session state remains authoritative.
+		}
+	}
+
+	private async handleModelTestCommand(): Promise<void> {
+		this.showStatus("Testing current model...");
+		await this.session.prompt("只回复 ok");
+	}
+
+	private async handleModelRefreshCommand(): Promise<void> {
+		const provider = this.session.model?.provider;
+		if (!provider) {
+			this.showWarning("No active provider. Configure a model first.");
+			return;
+		}
+
+		try {
+			const ids = await this.refreshOpenAICompatibleModels(provider);
+			if (ids.length === 0) {
+				this.showWarning("No models returned. Enter a model id manually with /model <model-id>.");
+				return;
+			}
+			if (this.session.model && !ids.includes(this.session.model.id)) {
+				const fallbackModel = this.session.modelRegistry.find(provider, ids[0]);
+				if (fallbackModel) {
+					await this.session.setModel(fallbackModel);
+					this.session.settingsManager.setDefaultModelAndProvider(provider, fallbackModel.id);
+					this.writeActiveModelCache(fallbackModel);
+					this.showStatus(`Refreshed ${ids.length} models for ${provider}; switched to ${fallbackModel.id}`);
+					this.showModelSelector();
+					return;
+				}
+			}
+			this.showStatus(`Refreshed ${ids.length} models for ${provider}`);
+			this.showModelSelector();
+		} catch (error) {
+			this.showWarning(
+				`Could not refresh models automatically: ${error instanceof Error ? error.message : String(error)}. Use /model <model-id> to enter a model manually.`,
+			);
+		}
+	}
+
+	private async refreshOpenAICompatibleModels(provider: string): Promise<string[]> {
+		const modelsJsonPath = this.getModelsJsonPath();
+		const raw = fs.existsSync(modelsJsonPath) ? fs.readFileSync(modelsJsonPath, "utf8") : "{\"providers\":{}}";
+		const config = JSON.parse(raw) as {
+			providers?: Record<
+				string,
+				{
+					name?: string;
+					baseUrl?: string;
+					api?: string;
+					apiKey?: string;
+					compat?: Record<string, unknown>;
+					models?: Array<Record<string, unknown>>;
+				}
+			>;
+		};
+		const providerConfig = config.providers?.[provider];
+		if (!providerConfig?.baseUrl) {
+			throw new Error(`Provider ${provider} has no baseUrl in models.json`);
+		}
+		if (providerConfig.api && providerConfig.api !== "openai-completions" && providerConfig.api !== "openai-responses") {
+			throw new Error(`Provider ${provider} does not expose an OpenAI-compatible /models endpoint`);
+		}
+		const baseUrl = providerConfig.baseUrl.trim().replace(/\/+$/, "");
+		if (!/^https?:\/\//i.test(baseUrl)) {
+			throw new Error("baseUrl must start with http:// or https://");
+		}
+		const apiKey = await this.session.modelRegistry.getApiKeyForProvider(provider);
+		const response = await fetch(`${baseUrl}/models`, {
+			headers: apiKey ? { authorization: `Bearer ${apiKey}` } : undefined,
+		});
+		if (!response.ok) {
+			throw new Error(`HTTP ${response.status}`);
+		}
+		const payload = (await response.json()) as { data?: Array<{ id?: string }> };
+		const ids = (payload.data ?? []).map((item) => item.id).filter((id): id is string => !!id);
+		if (!config.providers) {
+			config.providers = {};
+		}
+		config.providers[provider] = {
+			...providerConfig,
+			models: ids.map((id) => ({
+				id,
+				name: id,
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 128000,
+				maxTokens: 16384,
+				compat: providerConfig.compat,
+			})),
+		};
+		fs.mkdirSync(path.dirname(modelsJsonPath), { recursive: true });
+		fs.writeFileSync(modelsJsonPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+		const cachePath = this.getModelCachePath();
+		fs.writeFileSync(
+			cachePath,
+			`${JSON.stringify({ provider, models: ids, refreshedAt: new Date().toISOString() }, null, 2)}\n`,
+			"utf8",
+		);
+		this.session.modelRegistry.refresh();
+		return ids;
 	}
 
 	private async findExactModelMatch(searchTerm: string): Promise<Model<any> | undefined> {
@@ -4910,7 +5057,7 @@ export class InteractiveMode {
 		};
 
 		try {
-			const apiKey = (await dialog.showPrompt("Enter API key:")).trim();
+			const apiKey = (await dialog.showPrompt("Enter API key:", undefined, { secret: true })).trim();
 			if (!apiKey) {
 				throw new Error("API key cannot be empty.");
 			}

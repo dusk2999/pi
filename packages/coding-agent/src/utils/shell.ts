@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
 import { spawn, spawnSync } from "child_process";
 import { getBinDir } from "../config.ts";
+import { normalizePath } from "./paths.ts";
 
 export interface ShellConfig {
 	shell: string;
@@ -57,10 +58,11 @@ function findBashOnPath(): string | null {
 export function getShellConfig(customShellPath?: string): ShellConfig {
 	// 1. Check user-specified shell path
 	if (customShellPath) {
-		if (existsSync(customShellPath)) {
-			return { shell: customShellPath, args: ["-c"] };
+		const resolvedCustomShellPath = normalizePath(customShellPath);
+		if (existsSync(resolvedCustomShellPath)) {
+			return { shell: resolvedCustomShellPath, args: ["-c"] };
 		}
-		throw new Error(`Custom shell path not found: ${customShellPath}`);
+		throw new Error(`Custom shell path not found: ${resolvedCustomShellPath}`);
 	}
 
 	if (process.platform === "win32") {
